@@ -180,10 +180,6 @@ impl SeatHandler for WinitState {
             },
         };
 
-        if let Some(text_input) = seat_state.text_input.take() {
-            text_input.destroy();
-        }
-
         match capability {
             SeatCapability::Touch => {
                 if let Some(touch) = seat_state.touch.take() {
@@ -247,7 +243,11 @@ impl SeatHandler for WinitState {
         if let Some(tablets) = &mut self.tablets {
             tablets.remove_seat(&seat);
         }
-        let _ = self.seats.remove(&seat_id);
+        if let Some(mut seat_state) = self.seats.remove(&seat_id) {
+            if let Some(text_input) = seat_state.text_input.take() {
+                text_input.destroy();
+            }
+        }
         for window in self.windows.get_mut().values_mut() {
             window.lock().unwrap().invalidate_activation_serial_for_seat(&seat_id);
         }
