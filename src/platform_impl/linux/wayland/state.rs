@@ -11,6 +11,7 @@ use sctk::reexports::client::globals::GlobalList;
 use sctk::reexports::client::protocol::wl_output::WlOutput;
 use sctk::reexports::client::protocol::wl_surface::WlSurface;
 use sctk::reexports::client::{Connection, Proxy, QueueHandle};
+use sctk::reexports::csd_frame::WindowState as XdgWindowState;
 
 use sctk::compositor::{CompositorHandler, CompositorState, SurfaceData};
 use sctk::output::{OutputHandler, OutputState};
@@ -315,7 +316,7 @@ impl WindowHandler for WinitState {
         };
 
         // Populate the configure to the window.
-        let decorations = {
+        let (decorations, occlusion) = {
             let mut window = self
                 .windows
                 .get_mut()
@@ -323,10 +324,19 @@ impl WindowHandler for WinitState {
                 .expect("got configure for dead window.")
                 .lock()
                 .unwrap();
+            let was_suspended = window
+                .last_configure
+                .as_ref()
+                .is_some_and(|previous| previous.state.contains(XdgWindowState::SUSPENDED));
+            let suspended = configure.state.contains(XdgWindowState::SUSPENDED);
             self.window_compositor_updates[pos].resized |=
                 window.configure(configure, &self.shm, &self.subcompositor_state);
-            window.decorations_change()
+            (window.decorations_change(), (was_suspended != suspended).then_some(suspended))
         };
+        if let Some(suspended) = occlusion {
+            self.events_sink
+                .push_window_event(crate::event::WindowEvent::Occluded(suspended), window_id);
+        }
         if let Some(event) = decorations {
             self.events_sink.push_window_event(event, window_id);
         }
