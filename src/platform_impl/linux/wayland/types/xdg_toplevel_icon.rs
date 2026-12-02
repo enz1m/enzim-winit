@@ -106,7 +106,6 @@ mod tests {
 
     #[test]
     fn a_wide_icon_is_centred_on_a_square() {
-        // 3x1: red, green, blue.
         let wide = vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255];
         let icon = RgbaIcon::from_rgba(wide.clone(), 3, 1).unwrap();
         let (side, square) = square_icon(&icon);

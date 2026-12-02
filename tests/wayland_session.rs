@@ -1,7 +1,5 @@
 // Modified by enzUI contributors. See FORK.md.
-//! Window placement restore through `xdg_session_manager_v1`, against an
-//! in-process compositor that configures every toplevel and records what the
-//! client asks of the session and when each surface first commits.
+//! Verifies that placement restore requests precede each toplevel's first commit.
 #![cfg(all(feature = "wayland", target_os = "linux"))]
 
 use std::collections::HashMap;
@@ -51,7 +49,6 @@ use session::xdg_session_manager_v1::{self, XdgSessionManagerV1};
 use session::xdg_session_v1::{self, XdgSessionV1};
 use session::xdg_toplevel_session_v1::XdgToplevelSessionV1;
 
-/// What the compositor saw, in order.
 #[derive(Debug, Clone, PartialEq)]
 enum Seen {
     GetSession(u32, Option<String>),
@@ -136,7 +133,6 @@ impl Dispatch<WlCompositor, ()> for Server {
     }
 }
 
-/// A surface's `xdg_surface`, once it has one, to configure it.
 type SurfaceRole = Mutex<Option<(XdgSurface, XdgToplevel)>>;
 
 impl Dispatch<WlSurface, SurfaceRole> for Server {
@@ -245,7 +241,6 @@ impl Dispatch<XdgSessionManagerV1, ()> for Server {
                 wayland_server::WEnum::Unknown(reason) => reason,
             };
             state.seen.push(Seen::GetSession(reason, session_id));
-            // This compositor knows no earlier session: it makes a new one.
             data_init.init(id, ()).created("fresh-session".to_owned());
         }
     }
@@ -331,7 +326,6 @@ fn windows_restore_their_placement_before_their_first_commit() {
         })
     };
 
-    // The client finds the compositor through the environment.
     std::env::set_var("WAYLAND_DISPLAY", &socket_path);
     std::env::set_var("XDG_RUNTIME_DIR", &directory);
     let event_loop = EventLoop::builder().with_wayland().with_any_thread(true).build().unwrap();

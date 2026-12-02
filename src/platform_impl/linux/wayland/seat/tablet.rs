@@ -1,12 +1,9 @@
 // Modified by enzUI contributors. See FORK.md.
 //! Drawing tablets (`zwp_tablet_v2`): pens, erasers and pucks.
 //!
-//! Each tool's events accumulate until its `frame` and then arrive as one
-//! [`WindowEvent::TabletTool`], followed by the pointer events the tool stands
-//! in for: a compositor stops sending `wl_pointer` events for a tool once the
-//! client binds the tablet seat, so without them widgets that only read the
-//! mouse would not see the pen at all. The tool's cursor follows the window's
-//! named cursor through `wp_cursor_shape_v1`.
+//! The tablet seat receives tool frames in place of pointer events, so each
+//! [`WindowEvent::TabletTool`] is followed by synthesized pointer events.
+//! Named tool cursors use `wp_cursor_shape_v1`.
 
 use std::sync::{Arc, Mutex};
 
@@ -203,8 +200,6 @@ impl Dispatch2<ZwpTabletSeatV2, WinitState> for SeatData {
     }
 
     fn event_created_child(opcode: u16, queue: &QueueHandle<WinitState>) -> Arc<dyn ObjectData> {
-        // A tool's cursor shape device is made on `tool_added`, which carries
-        // the new tool.
         match opcode {
             zwp_tablet_seat_v2::EVT_TABLET_ADDED_OPCODE => {
                 child::<ZwpTabletV2, _>(queue, GlobalData)
@@ -220,7 +215,6 @@ impl Dispatch2<ZwpTabletSeatV2, WinitState> for SeatData {
     }
 }
 
-/// The object data of a child created by an event.
 fn child<I, U>(queue: &QueueHandle<WinitState>, data: U) -> Arc<dyn ObjectData>
 where
     I: Proxy + 'static,
@@ -339,7 +333,6 @@ impl Dispatch2<ZwpTabletToolV2, WinitState> for ToolData {
     }
 }
 
-/// The tool's state at the end of a frame.
 #[derive(Debug, Clone, Copy)]
 struct Snapshot {
     tool: TabletTool,
@@ -524,7 +517,6 @@ impl Dispatch2<ZwpTabletPadStripV2, WinitState> for GlobalData {
     }
 }
 
-/// The cursor shape for a named cursor.
 fn cursor_shape(icon: CursorIcon) -> Shape {
     match icon {
         CursorIcon::ContextMenu => Shape::ContextMenu,

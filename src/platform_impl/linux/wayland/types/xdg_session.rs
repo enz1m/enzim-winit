@@ -2,11 +2,8 @@
 //! Window placement restored across launches through
 //! `xdg_session_manager_v1`.
 //!
-//! One session per process: the first window that names a session opens it
-//! (`get_session`, reason `launch`), and every window that names a toplevel
-//! asks for its old placement with `restore_toplevel` before its first
-//! commit; a name the session does not know is simply added. The compositor
-//! answers `created` with a new session id, or `restored` for the id given.
+//! One session serves the process. Restore requests must precede the
+//! toplevel's first commit, while unknown toplevel names are added.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};

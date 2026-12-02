@@ -127,8 +127,7 @@ mod activation_native_tests {
     };
     use crate::event_loop::AsyncRequestSerial;
 
-    // `check` resolves only while `T` is not `Copy`: a `Copy` type satisfies
-    // both impls and `Marker` stops being inferable.
+    // Type inference detects a second applicable implementation if the token is Copy.
     trait AmbiguousIfCopy<Marker> {
         fn check() {}
     }
@@ -141,9 +140,6 @@ mod activation_native_tests {
         let second = AsyncRequestSerial::get();
         assert_ne!(first, second);
 
-        // `WindowAttributes` is `Clone` and carries an optional token, so a
-        // `!Clone` token is impossible here; iced's `core::window`
-        // `ActivationToken` holds that stronger guarantee.
         let _: fn(&WindowAttributes) -> WindowAttributes = Clone::clone;
         let _: fn(&ActivationToken) -> ActivationToken = Clone::clone;
         let _ = <ActivationToken as AmbiguousIfCopy<_>>::check;

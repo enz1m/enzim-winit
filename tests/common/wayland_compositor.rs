@@ -277,7 +277,7 @@ impl Dispatch<WlSurface, SurfaceRole> for Server {
             Role::Toplevel(xdg_surface, toplevel) => {
                 toplevel.configure(640, 480, Vec::new());
                 xdg_surface.configure(serial);
-                // The user presses on the window: the serial a menu grabs with.
+                // The client must use this press serial for its menu grab.
                 if let Some(pointer) = state.pointer.clone() {
                     let enter = state.next_serial();
                     pointer.enter(enter, surface, 10.0, 10.0);
@@ -461,7 +461,6 @@ pub(super) fn run(name: &str, mut app: impl ApplicationHandler) -> Server {
     let event_loop = EventLoop::builder().with_wayland().with_any_thread(true).build().unwrap();
     event_loop.run_app(&mut app).unwrap();
     drop(app);
-    // Let the compositor read what the client sent last.
     std::thread::sleep(Duration::from_millis(50));
     stop.store(true, Ordering::SeqCst);
     compositor.join().unwrap();

@@ -1,15 +1,9 @@
 // Modified by enzUI contributors. See FORK.md.
-//! The drop shadow around a window whose application draws its own frame
-//! (enzWinit).
+//! Shared-memory shadows for windows with application-drawn frames.
 //!
-//! Four subsurfaces sit below the window, outside its window geometry: a strip
-//! along the top and one along the bottom, each reaching inward by the corner
-//! radius so the shadow fills the transparent corners, and one strip down each
-//! side. They are painted in shared memory with the analytic shadow of a
-//! blurred rounded rectangle, cut away where the window itself is, so nothing
-//! shows through the window's own translucency. A thin band beside each edge
-//! takes pointer input as a resize grip; the rest of the shadow lets it
-//! through.
+//! Four subsurfaces sit outside the window geometry and fill the rounded
+//! corners without drawing beneath translucent content. A narrow input
+//! band handles resizing.
 
 use sctk::compositor::{CompositorState, Region};
 use sctk::reexports::client::protocol::wl_shm;
@@ -125,9 +119,7 @@ pub fn paint(
         .filter(|layer| layer.color[3] > 0.0)
         .map(|layer| (Shape::layer(size, radius, layer), layer))
         .collect();
-    // Along a straight stretch of every outline the shadow does not change in
-    // that direction: a pixel there equals its neighbour, so each such run
-    // repeats one computed value.
+    // Straight stretches repeat one coverage value along the edge.
     let straight_x = shapes.iter().map(|(s, _)| s.straight_x()).fold(window.straight_x(), meet);
     let straight_y = shapes.iter().map(|(s, _)| s.straight_y()).fold(window.straight_y(), meet);
     let pixel = |lx: f32, ly: f32| -> [u8; 4] {
@@ -148,13 +140,10 @@ pub fn paint(
     let logical = |b: usize, origin: i32| origin as f32 + (b as f32 + 0.5) / scale_f;
     let mut first_straight_row: Option<usize> = None;
     let horizontal = index < 2;
-    // The buffer columns whose centres fall in the straight stretch.
     let column = |l: f32| ((l - strip.x as f32) * scale_f - 0.5).max(0.0);
     let first = (column(straight_x.0).ceil() as usize).min(bw);
     let last = ((column(straight_x.1).floor() as usize) + 1).min(bw).max(first);
-    // The shadow near a corner, and along a straight stretch, keeps its look
-    // relative to that corner whatever the window's size: those pixels come
-    // from the cache once a straight run separates the two corners.
+    // A straight run decouples corner coverage from the opposite corner.
     let separated = if horizontal {
         first < last
     } else {
@@ -216,9 +205,7 @@ pub fn paint(
     }
 }
 
-/// Shadow pixels kept between paints of the same shadow, by strip, the
-/// corner they are measured from and their place from it. Only the straight
-/// runs between corners change when the window resizes.
+// Cached corner-relative pixels can be reused after a window resize.
 #[derive(Default)]
 pub struct CornerCache {
     key: Option<(u32, Vec<ShadowLayer>, u32)>,
@@ -270,8 +257,6 @@ impl CornerCache {
     }
 }
 
-/// Repeats one pixel across `run`, doubling the filled prefix each step so
-/// the work is a few block copies rather than one per pixel.
 fn fill(run: &mut [u8], value: [u8; 4]) {
     if run.len() < 4 {
         return;
@@ -285,10 +270,8 @@ fn fill(run: &mut [u8], value: [u8; 4]) {
     }
 }
 
-/// The surfaces that carry a window's shadow.
 pub struct ShadowSurfaces {
     parts: [Option<Part>; 4],
-    /// One cache for the active look and one for the inactive.
     caches: [CornerCache; 2],
     pool: SlotPool,
     window_size: (i32, i32),
@@ -413,8 +396,7 @@ impl ShadowSurfaces {
                 let (x, y, w, h) =
                     grip(margins, sane(shadow.resize_border), (width, height), strip);
                 region.add(x, y, w, h);
-                // The window's own rectangle, where a corner strip reaches
-                // inward, belongs to the window.
+                // Corner strips overlap the window visually but leave its input intact.
                 region.subtract(-strip.x, -strip.y, width, height);
                 part.surface.set_input_region(Some(region.wl_region()));
             }
@@ -422,7 +404,6 @@ impl ShadowSurfaces {
         }
     }
 
-    /// Whether `surface` is one of the strips.
     pub fn owns(&self, surface: &WlSurface) -> bool {
         self.parts.iter().flatten().any(|part| part.surface.id() == surface.id())
     }
@@ -618,15 +599,12 @@ mod tests {
             &mut CornerCache::default(),
         );
         let width = top.width as usize;
-        // Down the middle of the top edge, from the strip's outer edge to the window.
         let column = width / 2;
         let near = alpha_at(&canvas, width, column, (top.height - 13) as usize);
         let far = alpha_at(&canvas, width, column, 0);
         assert!(near > far, "darker near the window: {near} vs {far}");
         assert!(far < 8, "nearly clear at the strip's edge: {far}");
-        // Inside the window, below its top edge, nothing.
         assert_eq!(alpha_at(&canvas, width, column, (top.height - 2) as usize), 0);
-        // In the transparent corner, outside the rounded window, some shadow.
         let corner =
             alpha_at(&canvas, width, (margins.left + 1) as usize, (top.height - 11) as usize);
         assert!(corner > 0, "the corner outside the rounding is shaded");
@@ -648,7 +626,6 @@ mod tests {
         assert_eq!(edge_at(-3.0, 50.0, 200.0, 100.0), XdgResizeEdge::Left);
         assert_eq!(edge_at(100.0, 103.0, 200.0, 100.0), XdgResizeEdge::Bottom);
         assert_eq!(edge_at(-3.0, -3.0, 200.0, 100.0), XdgResizeEdge::TopLeft);
-        // Along the top, near the right corner.
         assert_eq!(edge_at(195.0, -2.0, 200.0, 100.0), XdgResizeEdge::TopRight);
     }
 
@@ -656,8 +633,7 @@ mod tests {
     fn the_straight_runs_repeat_what_a_full_paint_computes() {
         let shadow = soft();
         let margins = margins(&shadow, Edges::ALL);
-        // A cache warmed a few pixels larger first, as on a resize, so cached
-        // corner pixels overlap the ones this size needs.
+        // Use overlapping corner areas to exercise cache reuse across sizes.
         let mut cache = CornerCache::default();
         for (index, strip) in strips(margins, 304, 164, 12.0).into_iter().enumerate() {
             if let Some(strip) = strip {
@@ -687,7 +663,6 @@ mod tests {
                 &shadow.active,
                 &mut cache,
             );
-            // Every pixel computed independently.
             let mut slow = vec![0u8; fast.len()];
             let (bw, bh) = ((strip.width * 2) as usize, (strip.height * 2) as usize);
             for by in 0..bh {

@@ -76,13 +76,9 @@ impl<T> EventLoopBuilderExtWayland for EventLoopBuilder<T> {
     }
 }
 
-/// The objects an XDG portal parent export needs from a Wayland window: the
-/// connection the window's surface lives on, that surface, and the surface's
-/// identity.
+/// The Wayland objects and identity needed to export an XDG portal parent.
 ///
-/// The identity is minted where the surface is created, so it names one
-/// protocol object and cannot be satisfied by a later surface that reuses the
-/// same numeric object id.
+/// The identity belongs to one surface and survives numeric object ID reuse.
 pub type WaylandParentObjects =
     (crate::platform_impl::wayland::Connection, crate::platform_impl::wayland::WlSurface, u64);
 
@@ -95,14 +91,10 @@ pub trait WindowExtWayland {
     /// asynchronously; no roundtrip or additional connection is opened.
     fn set_toplevel_tag(&self, tag: &str) -> bool;
 
-    /// The window's own connection, surface and surface identity, for an XDG
-    /// portal parent export; `None` for a window that is not Wayland.
+    /// Clones the window's Wayland objects for exporting a portal parent.
     ///
-    /// These are the window's existing proxies, cloned. Nothing is rebuilt
-    /// from a raw pointer and no second connection is opened, so requests made
-    /// with them are requests on the window's own objects. The window remains
-    /// their owner: destroying it destroys the surface, and this method is the
-    /// only way to reach them, so no caller can outlive that.
+    /// Returns `None` on X11. Destroying the window destroys the surface even
+    /// if a clone of its proxy still exists.
     fn wayland_parent_objects(&self) -> Option<WaylandParentObjects>;
 
     /// Returns `xdg_toplevel` of the window or [`None`] if the window is X11 window.
@@ -113,27 +105,19 @@ pub trait WindowExtWayland {
     /// not a Wayland toplevel.
     fn wayland_toplevel(&self) -> Option<WaylandToplevel>;
 
-    /// The id to restore the window session with next launch (enzWinit), once
-    /// the compositor has created or restored it; see
-    /// [`WindowAttributesExtWayland::with_session`]. Store it with the app's
-    /// state; `None` without a session.
+    /// Returns the session ID to persist for the next launch, once the
+    /// compositor creates or restores it. See [`WindowAttributesExtWayland::with_session`].
     fn wayland_session_id(&self) -> Option<String>;
 
-    /// Cast `shadow` around the window, or none (enzWinit). See
-    /// [`WindowShadow`]. Ignored on X11 and for popups.
+    /// Sets or clears the window shadow. Ignored on X11 and for popups.
     fn set_window_shadow(&self, shadow: Option<WindowShadow>);
 }
 
-/// A drop shadow winit paints around a window whose application draws its
-/// own frame (enzWinit).
+/// Drop shadow for a window with an application-drawn frame.
 ///
-/// The shadow is painted on subsurfaces below the window, outside its window
-/// geometry: the compositor's idea of the window (snapping, tiling, an
-/// active-window border or highlight) stays the application's surface, and
-/// the shadow is not part of it. A thin band of it next to each edge takes
-/// pointer presses as resize grips; the rest lets input through. It is left
-/// out on edges the window is tiled against and entirely while maximized or
-/// fullscreen.
+/// The shadow sits outside the window geometry. A narrow edge band accepts
+/// resize presses while the rest passes input through. Tiled edges and
+/// maximized or fullscreen windows cast no shadow on the affected edges.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowShadow {
     /// The window's corner radius in logical pixels, which the shadow
@@ -215,45 +199,32 @@ pub trait WindowAttributesExtWayland {
     /// [Desktop Entry Spec](https://specifications.freedesktop.org/desktop-entry-spec/desktop-entry-spec-latest.html#desktop-file-id)
     fn with_name(self, general: impl Into<String>, instance: impl Into<String>) -> Self;
 
-    /// Build the window as an `xdg_popup` of another window instead of a
-    /// toplevel: a menu, list or tooltip that may extend past its parent's
-    /// edges and that the compositor keeps on screen.
+    /// Creates an `xdg_popup` without title or decorations.
     ///
-    /// The popup is [`PopupAttributes::size`] large and carries no
-    /// decorations or title. Pointer events arrive with the popup's own
-    /// [`WindowId`](crate::window::WindowId) in its own coordinates;
-    /// [`WindowEvent::Moved`](crate::event::WindowEvent::Moved) reports where
-    /// the compositor placed it relative to the parent, after any constraint
-    /// adjustment, and
+    /// Pointer events use the popup's own window ID and coordinates.
+    /// [`WindowEvent::Moved`](crate::event::WindowEvent::Moved) reports its position
+    /// relative to the parent after constraints, and
     /// [`WindowEvent::CloseRequested`](crate::event::WindowEvent::CloseRequested)
-    /// means the compositor dismissed it. Ignored on X11.
+    /// reports compositor dismissal. Ignored on X11.
     fn with_popup(self, popup: PopupAttributes) -> Self;
 
-    /// Build the window as a dialog of `parent`: `xdg_toplevel.set_parent`,
-    /// so the compositor keeps it above the parent and treats them as one
-    /// application window, and, when the compositor offers
-    /// `xdg_wm_dialog_v1`, a dialog marked modal or not. A modal dialog
-    /// blocks the parent for the compositor.
+    /// Sets a transient parent and requests the specified modality.
+    /// Wayland modality requires `xdg_wm_dialog_v1`.
     fn with_transient_parent(self, parent: crate::window::WindowId, modal: bool) -> Self;
 
-    /// Ask the compositor to decorate the window and, when it declines, draw
-    /// nothing: the application draws its own title bar and frame (enzWinit).
-    /// [`WindowEvent::DecorationsChanged`](crate::event::WindowEvent::DecorationsChanged)
-    /// says which happened. On X11, where nothing is negotiated, the window
-    /// gets no window-manager decorations.
+    /// Asks Wayland to decorate the window and leaves drawing to the
+    /// application if the compositor declines. On X11, suppresses window
+    /// manager decorations.
     fn with_app_drawn_decorations(self, app_drawn: bool) -> Self;
 
-    /// Restore this window's placement from an earlier run (enzWinit), where
-    /// the compositor offers `xdg_session_manager_v1`. `session_id` is the id
-    /// [`WindowExtWayland::wayland_session_id`] reported last time (`None`
-    /// starts a session); `toplevel` names this window in the session and
-    /// must be unique among the open windows, such as `"main"` or
-    /// `"document-3"`. One session serves the whole process: the first window
-    /// that names one opens it.
+    /// Restores placement via `xdg_session_manager_v1`.
+    ///
+    /// Provide a saved [`WindowExtWayland::wayland_session_id`] or `None` to
+    /// start a new session. Toplevel names must be unique among live windows.
+    /// The first participating window selects the process's session.
     fn with_session(self, session_id: Option<String>, toplevel: impl Into<String>) -> Self;
 
-    /// Cast `shadow` from the first frame (enzWinit); see
-    /// [`WindowExtWayland::set_window_shadow`].
+    /// Sets the shadow for the initial frame. See [`WindowExtWayland::set_window_shadow`].
     fn with_window_shadow(self, shadow: Option<WindowShadow>) -> Self;
 }
 
@@ -318,10 +289,8 @@ pub struct PopupAttributes {
     pub offset: (i32, i32),
     /// What the compositor may do when the popup does not fit on screen.
     pub constraint_adjustment: PopupConstraint,
-    /// Take an explicit grab: the popup gets keyboard focus and is dismissed
-    /// by a click anywhere else. Taken only with a press or key on the parent
-    /// at most a second old, and not while another popup of the parent holds
-    /// a grab; a menu opened by a click grabs, a hover tooltip should not.
+    /// Requests keyboard focus and outside-click dismissal. Requires a
+    /// parent press or key within one second and no existing sibling grab.
     pub grab: bool,
 }
 

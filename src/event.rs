@@ -164,8 +164,7 @@ pub enum StartCause {
     Init,
 }
 
-/// Which edges of a window the compositor tiled against a neighbour or the
-/// screen edge, for [`WindowEvent::DecorationsChanged`] (enzWinit).
+/// Edges tiled against a neighbouring window or a screen edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TiledEdges {
     pub top: bool,
@@ -391,17 +390,11 @@ pub enum WindowEvent {
     /// [`transform`]: https://developer.mozilla.org/en-US/docs/Web/CSS/transform
     Touch(Touch),
 
-    /// A drawing tablet tool (pen, eraser, airbrush) came near, touched, moved
-    /// over or left the window (enzWinit).
+    /// A frame of drawing-tablet input on Wayland.
     ///
-    /// The tool also drives the pointer: proximity enters and leaves the
-    /// window, contact presses the left button, the stylus buttons press the
-    /// middle and right buttons, so widgets that only read the mouse work with
-    /// a pen. Each pointer event follows the tablet event it comes from.
-    ///
-    /// ## Platform-specific
-    ///
-    /// - Only available on **Wayland** (`zwp_tablet_v2`).
+    /// The matching pointer events follow this event. Proximity maps to entry
+    /// and exit, tip contact to the left button, and stylus buttons to the
+    /// middle and right buttons.
     TabletTool(TabletToolEvent),
 
     /// The window's scale factor has changed.
@@ -466,11 +459,8 @@ pub enum WindowEvent {
     /// [`transform`]: https://developer.mozilla.org/en-US/docs/Web/CSS/transform
     Occluded(bool),
 
-    /// How the compositor decorates and arranges the window (enzWinit):
-    /// whether it draws the title bar and frame itself, which edges touch
-    /// another window or the screen, and whether it is maximized or
-    /// fullscreen. Wayland sends it whenever one of these changes; other
-    /// platforms do not send it.
+    /// Reports changes to decoration ownership, tiling, maximization, or fullscreen.
+    /// Delivered on Wayland.
     DecorationsChanged {
         /// The compositor draws the window's title bar and frame.
         server_side: bool,
@@ -732,12 +722,8 @@ impl Modifiers {
         self.state
     }
 
-    /// Whether Caps Lock is on (locked or latched), apart from the modifier
-    /// keys held: a password field warns about it.
-    ///
-    /// ## Platform-specific
-    ///
-    /// Reported on Wayland and X11; always `false` elsewhere.
+    /// Whether Caps Lock is locked or latched.
+    /// Reported on Wayland and X11 and always `false` elsewhere.
     pub fn caps_lock(&self) -> bool {
         self.caps_lock
     }
@@ -926,8 +912,7 @@ pub struct Touch {
     pub id: u64,
 }
 
-/// One frame of a drawing tablet tool's state (enzWinit); see
-/// [`WindowEvent::TabletTool`].
+/// One drawing-tablet tool frame, delivered through [`WindowEvent::TabletTool`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TabletToolEvent {
     pub device_id: DeviceId,

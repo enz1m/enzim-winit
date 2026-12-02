@@ -27,7 +27,6 @@ fn popup(parent: WindowId, grab: bool) -> winit::window::WindowAttributes {
     })
 }
 
-/// What the client does once the press arrives.
 type Script = fn(&ActiveEventLoop, WindowId);
 
 struct App {
@@ -59,19 +58,15 @@ fn popups_grab_only_on_top_after_a_recent_press_and_replace_in_order() {
         App {
             toplevel: None,
             script: |event_loop, parent| {
-                // A menu opened by the press grabs.
                 let menu = event_loop.create_window(popup(parent, true)).unwrap();
                 // A second grabbing popup beside it would not be topmost: no grab.
                 let sibling = event_loop.create_window(popup(parent, true)).unwrap();
                 drop(sibling);
-                // The menu moves: the replacement comes after the old one is gone.
                 drop(menu);
                 let moved = event_loop.create_window(popup(parent, true)).unwrap();
-                // A tooltip replaces it, without a grab.
                 drop(moved);
                 let tooltip = event_loop.create_window(popup(parent, false)).unwrap();
                 drop(tooltip);
-                // A popup asking to grab long after the press does not.
                 std::thread::sleep(Duration::from_millis(1200));
                 let late = event_loop.create_window(popup(parent, true)).unwrap();
                 std::mem::forget(late);
@@ -98,8 +93,7 @@ fn popups_grab_only_on_top_after_a_recent_press_and_replace_in_order() {
     assert!(!grabbed(3), "a tooltip does not grab: {seen:?}");
     assert!(seen.contains(&Seen::GetPopup(4)), "{seen:?}");
     assert!(!grabbed(4), "a stale press opens no grab: {seen:?}");
-    // Positioner coordinates are the parent's window geometry, which starts
-    // at the frame winit draws: the surface anchor (10, 10) moves by it.
+    // The parent frame offsets surface coordinates from window geometry.
     assert!(geometry.1 < 0, "winit draws a titlebar here: {geometry:?}");
     assert_eq!(anchors[0], (10 - geometry.0, 10 - geometry.1), "{anchors:?}");
     for index in 0..4 {

@@ -92,13 +92,7 @@ pub struct WindowState {
     /// The connection to Wayland server.
     pub connection: Connection,
 
-    /// Identity of the `wl_surface` this state was built around.
-    ///
-    /// Minted where the surface is created, so it names that protocol object
-    /// rather than the window or a reusable object id. A surface the server
-    /// destroyed cannot be confused with a later one that reuses its numeric
-    /// id, which is what an exported xdg-foreign handle must be able to tell
-    /// apart while a portal request is outstanding.
+    // Portal exports need an identity that survives recycling of numeric Wayland object IDs.
     surface_incarnation: u64,
 
     // A shared pool where to allocate custom cursors.
@@ -113,7 +107,6 @@ pub struct WindowState {
     /// The pointers observed on the window.
     pub pointers: Vec<Weak<ThemedPointer<WinitPointerData>>>,
 
-    /// The tablet tools in proximity of the window.
     tablet_tools: Vec<TabletCursor>,
 
     activation_serial: ActivationSerial<WlSeat>,
@@ -209,7 +202,6 @@ pub struct WindowState {
     /// The value is the serial of the event triggered moved.
     has_pending_move: Option<u32>,
 
-    /// A popup received its first configure.
     popup_configured: bool,
 
     /// For a popup: its parent window and whether it took an input grab.
@@ -223,10 +215,8 @@ pub struct WindowState {
     /// positions are relative to the geometry.
     pub geometry_origin: (i32, i32),
 
-    /// The application draws the decorations when the compositor does not.
     pub app_drawn_decorations: bool,
 
-    /// The shadow cast around a window whose application draws its frame.
     pub window_shadow: Option<crate::platform::wayland::WindowShadow>,
 
     /// The subsurfaces carrying that shadow, made on first use.
@@ -237,7 +227,6 @@ pub struct WindowState {
 
     subcompositor: Option<Arc<SubcompositorState>>,
 
-    /// The decoration state last reported to the application.
     reported_decorations: Option<crate::event::WindowEvent>,
 
     /// The underlying SCTK surface: a toplevel window or a popup.
@@ -652,7 +641,6 @@ impl WindowState {
         x: f64,
         y: f64,
     ) -> Option<CursorIcon> {
-        // The shadow's resize band.
         if let Some(edge) = self
             .shadow_surfaces
             .as_ref()
@@ -798,9 +786,7 @@ impl WindowState {
             .then(|| (*serial, seat.clone()))
     }
 
-    /// Destroys this popup's `xdg_popup` now, unmapping it, rather than when
-    /// the event loop next drops the window: a popup that replaces it may not
-    /// be created while this one still holds a grab.
+    // A replacement may take a grab only after this popup's protocol object is destroyed.
     pub fn destroy_popup_now(&mut self) {
         if self.popup_destroyed {
             return;
@@ -953,7 +939,6 @@ impl WindowState {
         self.scale_factor
     }
 
-    /// Identity of the `wl_surface` this state owns.
     pub fn surface_incarnation(&self) -> u64 {
         self.surface_incarnation
     }
@@ -976,7 +961,6 @@ impl WindowState {
         }
     }
 
-    /// A tablet tool came over the window; it shows the window's cursor.
     pub fn tablet_tool_entered(&mut self, tool: TabletCursor) {
         if !self.cursor_visible {
             tool.hide();
@@ -987,7 +971,6 @@ impl WindowState {
         self.tablet_tools.push(tool);
     }
 
-    /// A tablet tool left the window.
     pub fn tablet_tool_left(&mut self, tool: &ZwpTabletToolV2) {
         self.tablet_tools.retain(|known| &known.tool != tool);
     }
@@ -1380,7 +1363,6 @@ impl WindowState {
         self.update_shadow(true);
     }
 
-    /// Casts `shadow` around the window, or none (enzWinit).
     pub fn set_window_shadow(&mut self, shadow: Option<crate::platform::wayland::WindowShadow>) {
         if self.window_shadow == shadow {
             return;
@@ -1551,13 +1533,8 @@ impl GrabState {
     }
 }
 
-/// Frame-callback pipelining for continuously redrawing windows.
-///
-/// One callback in flight renders each frame after the previous one was shown. When a
-/// continuously redrawing window keeps missing refresh cycles, a second callback lets the
-/// next frame render while the previous one waits for the compositor, giving each frame
-/// two refresh periods at the cost of one period of latency. An idle gap restores one.
-/// `WINIT_WAYLAND_FRAMES_IN_FLIGHT=1` or `2` fixes the limit instead.
+// Keep a second callback in flight after consecutive missed refreshes, trading
+// one refresh of latency for time to render. An idle gap restores the default.
 #[derive(Debug, Default)]
 struct FramePacing {
     forced_limit: Option<u8>,
@@ -1902,7 +1879,6 @@ fn surrounding_text(text: String, cursor: usize, anchor: usize) -> Option<(Strin
 mod surrounding_tests {
     use super::surrounding_text;
 
-    // Sabotage: drop the character-boundary checks.
     #[test]
     fn surrounding_text_stays_within_the_protocol() {
         assert_eq!(surrounding_text("héllo".into(), 3, 1), Some(("héllo".into(), 3, 1)));

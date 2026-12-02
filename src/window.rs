@@ -1286,18 +1286,12 @@ impl Window {
         self.window.maybe_queue_on_main(move |w| w.set_ime_allowed(allowed))
     }
 
-    /// Tells the input method the text around the cursor in the field being
-    /// edited: `(text, cursor, anchor)`, with the cursor and the selection
-    /// anchor (equal when nothing is selected) as byte offsets into the
-    /// text. Input methods use it for context, such as spacing and
-    /// capitalisation. Send at most 4000 bytes around the cursor; `None`
-    /// (a secret field, or one with no text to tell) clears it.
+    /// Sends surrounding text to the Wayland input method on each enable.
     ///
-    /// ## Platform-specific
-    ///
-    /// - **Wayland:** `zwp_text_input_v3.set_surrounding_text`, sent again
-    ///   whenever the input method is enabled.
-    /// - **iOS / Android / Web / Windows / X11 / macOS / Orbital:** Unsupported.
+    /// Supply at most 4000 bytes with the cursor and selection anchor as UTF-8
+    /// byte offsets. Equal offsets indicate no selection. Pass `None` to clear
+    /// the context, including for fields that contain secrets. Other platforms
+    /// ignore this call.
     #[inline]
     pub fn set_ime_surrounding_text(&self, surrounding: Option<(String, usize, usize)>) {
         let _span = tracing::debug_span!(

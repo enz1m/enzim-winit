@@ -139,9 +139,7 @@ impl Window {
                 &queue_handle,
             )),
             Some(popup) => {
-                // A replaced popup is destroyed first: a grab is only allowed
-                // from the topmost popup (or the toplevel without one), and a
-                // dropped window lives on until the event loop cleans up.
+                // Only the topmost popup or its toplevel can establish the next grab.
                 let popup_parent = popup.parent.0;
                 destroy_dropped_popups(&mut state);
                 let sibling_grabs = state.windows.get_mut().values().any(|window| {
@@ -160,9 +158,7 @@ impl Window {
                         "the popup's parent window does not exist"
                     )));
                 };
-                // The anchor is in surface coordinates; the positioner's are
-                // the parent's window geometry, which starts at the frame
-                // winit draws (its titlebar) when there is one.
+                // Popup anchors are relative to parent geometry, including any client frame.
                 let mut popup = popup;
                 popup.anchor_rect.0 -= origin.0;
                 popup.anchor_rect.1 -= origin.1;
@@ -185,8 +181,6 @@ impl Window {
         };
         let is_popup = popup.is_some();
 
-        // A transient dialog: keep it with its parent, and say whether it is
-        // modal where the compositor understands dialogs.
         let dialog = match (attributes.platform_specific.transient_parent, window.toplevel()) {
             (Some((parent, modal)), Some(toplevel)) => {
                 if let Some(parent) = state.windows.get_mut().get(&parent.0) {
@@ -219,7 +213,6 @@ impl Window {
 
         window_state.set_blur(attributes.blur);
 
-        // Set the decorations hint; a popup has none.
         window_state.set_decorate(attributes.decorations && !is_popup);
 
         // Set the app_id.
@@ -541,7 +534,6 @@ impl Window {
         self.window_state.lock().unwrap().set_blur(blur);
     }
 
-    /// Casts `shadow` around the window, or none (enzWinit).
     pub fn set_window_shadow(&self, shadow: Option<crate::platform::wayland::WindowShadow>) {
         self.window_state.lock().unwrap().set_window_shadow(shadow);
     }
@@ -819,12 +811,6 @@ impl Window {
         self.window.wl_surface()
     }
 
-    /// The objects an XDG portal parent export needs: this window's own
-    /// connection, its surface, and that surface's identity.
-    ///
-    /// The surface is created once, in [`Window::new`], and no path replaces
-    /// it, so these three describe one protocol object for as long as the
-    /// window lives.
     pub(crate) fn wayland_parent_objects(&self) -> (Connection, WlSurface, u64) {
         let state = self.window_state.lock().unwrap();
         (state.connection.clone(), self.window.wl_surface().clone(), state.surface_incarnation())
@@ -991,20 +977,16 @@ impl TryFrom<&str> for Theme {
     }
 }
 
-/// How old a press or key may be to open a grabbing popup: the menu it
-/// opens is created within a frame or two.
 const POPUP_GRAB_SERIAL_LIFETIME: Duration = Duration::from_secs(1);
 
-/// The latest recent press or key on the parent, for an explicit popup grab.
 fn parent_serial(
     parent: &WindowState,
 ) -> Option<(u32, sctk::reexports::client::protocol::wl_seat::WlSeat)> {
     parent.recent_input_serial(POPUP_GRAB_SERIAL_LIFETIME)
 }
 
-/// Destroys the `xdg_popup` of every popup whose `Window` was dropped but
-/// which the event loop has not cleaned up yet. The window entries stay for
-/// the event loop, which reports them destroyed as before.
+// Destroy protocol objects before a replacement can try to grab, while
+// leaving window destruction events to the event loop.
 fn destroy_dropped_popups(state: &mut WinitState) {
     let requests = state.window_requests.get_mut();
     for (id, window) in state.windows.get_mut().iter() {
@@ -1019,7 +1001,6 @@ fn destroy_dropped_popups(state: &mut WinitState) {
     }
 }
 
-/// An `xdg_positioner` for `popup`.
 fn positioner(
     xdg_shell: &XdgShell,
     popup: &crate::platform::wayland::PopupAttributes,
