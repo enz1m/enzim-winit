@@ -476,6 +476,8 @@ impl ApplicationHandler<UserEvent> for Application {
             | WindowEvent::HoveredFile(_)
             | WindowEvent::Destroyed
             | WindowEvent::Touch(_)
+            | WindowEvent::TabletTool(_)
+            | WindowEvent::DecorationsChanged { .. }
             | WindowEvent::Moved(_) => (),
         }
     }

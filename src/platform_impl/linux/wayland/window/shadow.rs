@@ -31,8 +31,6 @@ pub struct Edges {
 }
 
 impl Edges {
-    #[cfg(test)]
-    pub const ALL: Self = Self { left: true, top: true, right: true, bottom: true };
     pub const NONE: Self = Self { left: false, top: false, right: false, bottom: false };
 }
 
