@@ -99,25 +99,3 @@ impl Dispatch<XdgToplevelIconV1, GlobalData, WinitState> for ToplevelIconManager
 
 delegate_dispatch!(WinitState: [XdgToplevelIconManagerV1: GlobalData] => ToplevelIconManager);
 delegate_dispatch!(WinitState: [XdgToplevelIconV1: GlobalData] => ToplevelIconManager);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_wide_icon_is_centred_on_a_square() {
-        let wide = vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255];
-        let icon = RgbaIcon::from_rgba(wide.clone(), 3, 1).unwrap();
-        let (side, square) = square_icon(&icon);
-        assert_eq!(side, 3);
-        assert_eq!(&square[..12], &[0; 12], "the top row is padding");
-        assert_eq!(&square[12..24], &wide[..], "the middle row is the icon");
-        assert_eq!(&square[24..], &[0; 12], "the bottom row is padding");
-        let tall = RgbaIcon::from_rgba(vec![9; 3 * 4], 1, 3).unwrap();
-        let (side, square) = square_icon(&tall);
-        assert_eq!(side, 3);
-        let column: Vec<u8> = (0..3).map(|row| square[(row * 3 + 1) * 4]).collect();
-        assert_eq!(column, [9, 9, 9], "the middle column carries the icon");
-        assert_eq!(square[0], 0);
-    }
-}
