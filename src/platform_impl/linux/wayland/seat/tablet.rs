@@ -43,6 +43,7 @@ use crate::event::{
     WindowEvent,
 };
 use crate::platform_impl::wayland::state::WinitState;
+use crate::platform_impl::wayland::window::state::{HeldContact, WindowState};
 use crate::platform_impl::wayland::{self, DeviceId, WindowId};
 
 /// `BTN_STYLUS`, the lower button on the barrel.
@@ -67,7 +68,7 @@ impl TabletState {
 
     /// Starts listening to the tablets of `seat`.
     pub fn add_seat(&mut self, seat: &WlSeat, queue: &QueueHandle<WinitState>) {
-        let data = SeatData { cursor_shapes: self.cursor_shapes.clone() };
+        let data = SeatData { seat: seat.clone(), cursor_shapes: self.cursor_shapes.clone() };
         let tablet_seat = self.manager.get_tablet_seat(seat, queue, data);
         if let Some(old) = self.seats.insert(seat.id(), tablet_seat) {
             old.destroy();
@@ -107,6 +108,7 @@ impl TabletCursor {
 /// The user data of a tablet seat.
 #[derive(Debug)]
 pub struct SeatData {
+    seat: WlSeat,
     cursor_shapes: Option<WpCursorShapeManagerV1>,
 }
 
@@ -118,6 +120,7 @@ pub struct ToolData {
 
 #[derive(Debug, Default)]
 struct ToolState {
+    seat: Option<WlSeat>,
     kind: Option<TabletToolKind>,
     serial: u64,
     shape: Option<WpCursorShapeDeviceV1>,
@@ -131,6 +134,12 @@ struct ToolState {
     down: bool,
     /// What happened since the last frame, in order.
     pending: Vec<Pending>,
+}
+
+impl ToolState {
+    fn window(&self, state: &mut WinitState) -> Option<Arc<Mutex<WindowState>>> {
+        self.window.and_then(|(id, _)| state.windows.get_mut().get(&id).cloned())
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -192,9 +201,10 @@ impl Dispatch2<ZwpTabletSeatV2, WinitState> for SeatData {
     ) {
         if let zwp_tablet_seat_v2::Event::ToolAdded { id } = event {
             let data = id.data::<ToolData>().expect("tool user data");
+            let mut inner = data.inner.lock().unwrap();
+            inner.seat = Some(self.seat.clone());
             if let Some(manager) = &self.cursor_shapes {
-                data.inner.lock().unwrap().shape =
-                    Some(manager.get_tablet_tool_v2(&id, queue, GlobalData));
+                inner.shape = Some(manager.get_tablet_tool_v2(&id, queue, GlobalData));
             }
         }
     }
@@ -268,11 +278,18 @@ impl Dispatch2<ZwpTabletToolV2, WinitState> for ToolData {
                 inner.pending.push(Pending::ProximityIn);
             },
             Event::ProximityOut => inner.pending.push(Pending::ProximityOut),
-            Event::Down { .. } => {
+            Event::Down { serial } => {
+                if let (Some(window), Some(seat)) = (inner.window(state), inner.seat.clone()) {
+                    let contact = HeldContact { device: tool.id(), id: 0, serial, seat };
+                    window.lock().unwrap().contact_down(contact);
+                }
                 inner.down = true;
                 inner.pending.push(Pending::Down);
             },
             Event::Up => {
+                if let Some(window) = inner.window(state) {
+                    window.lock().unwrap().contact_up(&tool.id(), 0);
+                }
                 inner.down = false;
                 inner.pending.push(Pending::Up);
             },

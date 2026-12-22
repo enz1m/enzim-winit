@@ -187,6 +187,9 @@ impl SeatHandler for WinitState {
         match capability {
             SeatCapability::Touch => {
                 if let Some(touch) = seat_state.touch.take() {
+                    for window in self.windows.get_mut().values() {
+                        window.lock().unwrap().contacts_lost(&touch.id());
+                    }
                     if touch.version() >= 3 {
                         touch.release();
                     }

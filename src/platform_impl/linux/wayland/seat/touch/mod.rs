@@ -14,6 +14,7 @@ use crate::dpi::LogicalPosition;
 use crate::event::{Touch, TouchPhase, WindowEvent};
 
 use crate::platform_impl::wayland::state::WinitState;
+use crate::platform_impl::wayland::window::state::HeldContact;
 use crate::platform_impl::wayland::{self, DeviceId};
 
 impl TouchHandler for WinitState {
@@ -45,6 +46,12 @@ impl TouchHandler for WinitState {
         let scale_factor = {
             let mut window = window.lock().unwrap();
             window.record_activation_serial(serial, touch.seat().clone());
+            window.contact_down(HeldContact {
+                device: touch.id(),
+                id,
+                serial,
+                seat: touch.seat().clone(),
+            });
             window.scale_factor()
         };
 
@@ -90,7 +97,11 @@ impl TouchHandler for WinitState {
 
         let window_id = wayland::make_wid(&touch_point.surface);
         let scale_factor = match self.windows.get_mut().get(&window_id) {
-            Some(window) => window.lock().unwrap().scale_factor(),
+            Some(window) => {
+                let mut window = window.lock().unwrap();
+                window.contact_up(&touch.id(), id);
+                window.scale_factor()
+            },
             None => return,
         };
 
@@ -165,7 +176,11 @@ impl TouchHandler for WinitState {
         for (id, touch_point) in seat_state.touch_map.drain() {
             let window_id = wayland::make_wid(&touch_point.surface);
             let scale_factor = match self.windows.get_mut().get(&window_id) {
-                Some(window) => window.lock().unwrap().scale_factor(),
+                Some(window) => {
+                    let mut window = window.lock().unwrap();
+                    window.contacts_lost(&touch.id());
+                    window.scale_factor()
+                },
                 None => return,
             };
 

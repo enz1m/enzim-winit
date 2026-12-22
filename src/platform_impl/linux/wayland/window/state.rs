@@ -87,6 +87,17 @@ impl<T: Clone> ActivationSerial<T> {
     }
 }
 
+/// A finger or pen tip that is down on a window.
+#[derive(Debug)]
+pub struct HeldContact {
+    /// The `wl_touch` or tablet tool.
+    pub device: ObjectId,
+    /// The touch id, 0 for a tool.
+    pub id: i32,
+    pub serial: u32,
+    pub seat: WlSeat,
+}
+
 /// The state of the window which is being updated from the [`WinitState`].
 pub struct WindowState {
     /// The connection to Wayland server.
@@ -108,6 +119,9 @@ pub struct WindowState {
     pub pointers: Vec<Weak<ThemedPointer<WinitPointerData>>>,
 
     tablet_tools: Vec<TabletCursor>,
+
+    /// Fingers and pen tips down on the window, latest last.
+    held_contacts: Vec<HeldContact>,
 
     activation_serial: ActivationSerial<WlSeat>,
     selected_cursor: SelectedCursor,
@@ -298,6 +312,7 @@ impl WindowState {
             pointer_constraints,
             pointers: Default::default(),
             tablet_tools: Vec::new(),
+            held_contacts: Vec::new(),
             activation_serial: ActivationSerial::default(),
             queue_handle: queue_handle.clone(),
             resizable: true,
@@ -328,6 +343,20 @@ impl WindowState {
             let data = pointer.pointer().winit_data();
             callback(pointer.as_ref(), data);
         })
+    }
+
+    /// Calls back with the seat and serial of the latest held touch or pen
+    /// contact, or without one, of each pointer's latest button press.
+    fn apply_on_press(&self, mut callback: impl FnMut(&WlSeat, u32)) {
+        if let Some(contact) = self.held_contacts.last() {
+            callback(&contact.seat, contact.serial);
+            return;
+        }
+        self.apply_on_pointer(|_, data| {
+            if let Some(serial) = data.latest_button_serial() {
+                callback(data.seat(), serial);
+            }
+        });
     }
 
     /// Get the current state of the frame callback.
@@ -551,13 +580,7 @@ impl WindowState {
             return Ok(());
         };
 
-        // TODO(kchibisov) handle touch serials.
-        self.apply_on_pointer(|_, data| {
-            if let Some(serial) = data.latest_button_serial() {
-                let seat = data.seat();
-                xdg_toplevel.resize(seat, serial, direction.into());
-            }
-        });
+        self.apply_on_press(|seat, serial| xdg_toplevel.resize(seat, serial, direction.into()));
 
         Ok(())
     }
@@ -567,13 +590,7 @@ impl WindowState {
         let Some(xdg_toplevel) = self.window.xdg_toplevel() else {
             return Ok(());
         };
-        // TODO(kchibisov) handle touch serials.
-        self.apply_on_pointer(|_, data| {
-            if let Some(serial) = data.latest_button_serial() {
-                let seat = data.seat();
-                xdg_toplevel._move(seat, serial);
-            }
-        });
+        self.apply_on_press(|seat, serial| xdg_toplevel._move(seat, serial));
 
         Ok(())
     }
@@ -819,6 +836,19 @@ impl WindowState {
         self.activation_serial.invalidate_if(|candidate| candidate.id() == seat.clone());
     }
 
+    pub fn contact_down(&mut self, contact: HeldContact) {
+        self.held_contacts.push(contact);
+    }
+
+    pub fn contact_up(&mut self, device: &ObjectId, id: i32) {
+        self.held_contacts.retain(|contact| contact.device != *device || contact.id != id);
+    }
+
+    /// Forgets the contacts of a touch or tool object that went away.
+    pub fn contacts_lost(&mut self, device: &ObjectId) {
+        self.held_contacts.retain(|contact| contact.device != *device);
+    }
+
     /// Register pointer on the top-level.
     pub fn pointer_entered(&mut self, added: Weak<ThemedPointer<WinitPointerData>>) {
         self.pointers.push(added);
@@ -973,6 +1003,7 @@ impl WindowState {
 
     pub fn tablet_tool_left(&mut self, tool: &ZwpTabletToolV2) {
         self.tablet_tools.retain(|known| &known.tool != tool);
+        self.contacts_lost(&tool.id());
     }
 
     /// Shows `icon` as the window's icon, or the compositor's default.
@@ -1183,12 +1214,8 @@ impl WindowState {
     }
 
     pub fn show_window_menu(&self, position: LogicalPosition<u32>) {
-        // TODO(kchibisov) handle touch serials.
-        self.apply_on_pointer(|_, data| {
-            if let Some(serial) = data.latest_button_serial() {
-                let seat = data.seat();
-                self.window.show_window_menu(seat, serial, position.into());
-            }
+        self.apply_on_press(|seat, serial| {
+            self.window.show_window_menu(seat, serial, position.into());
         });
     }
 
