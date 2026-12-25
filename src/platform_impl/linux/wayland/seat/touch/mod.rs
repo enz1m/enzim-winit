@@ -35,7 +35,8 @@ impl TouchHandler for WinitState {
             None => return,
         };
 
-        let seat_state = match self.seats.get_mut(&touch.seat().id()) {
+        let Some(seat) = touch.seat() else { return };
+        let seat_state = match self.seats.get_mut(&seat.id()) {
             Some(seat_state) => seat_state,
             None => {
                 warn!("Received wl_touch::down without seat");
@@ -45,13 +46,8 @@ impl TouchHandler for WinitState {
 
         let scale_factor = {
             let mut window = window.lock().unwrap();
-            window.record_activation_serial(serial, touch.seat().clone());
-            window.contact_down(HeldContact {
-                device: touch.id(),
-                id,
-                serial,
-                seat: touch.seat().clone(),
-            });
+            window.record_activation_serial(serial, seat.clone());
+            window.contact_down(HeldContact { device: touch.id(), id, serial, seat: seat.clone() });
             window.scale_factor()
         };
 
@@ -81,7 +77,8 @@ impl TouchHandler for WinitState {
         _: u32,
         id: i32,
     ) {
-        let seat_state = match self.seats.get_mut(&touch.seat().id()) {
+        let Some(seat) = touch.seat() else { return };
+        let seat_state = match self.seats.get_mut(&seat.id()) {
             Some(seat_state) => seat_state,
             None => {
                 warn!("Received wl_touch::up without seat");
@@ -128,7 +125,8 @@ impl TouchHandler for WinitState {
         id: i32,
         position: (f64, f64),
     ) {
-        let seat_state = match self.seats.get_mut(&touch.seat().id()) {
+        let Some(seat) = touch.seat() else { return };
+        let seat_state = match self.seats.get_mut(&seat.id()) {
             Some(seat_state) => seat_state,
             None => {
                 warn!("Received wl_touch::motion without seat");
@@ -165,7 +163,8 @@ impl TouchHandler for WinitState {
     }
 
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, touch: &WlTouch) {
-        let seat_state = match self.seats.get_mut(&touch.seat().id()) {
+        let Some(seat) = touch.seat() else { return };
+        let seat_state = match self.seats.get_mut(&seat.id()) {
             Some(seat_state) => seat_state,
             None => {
                 warn!("Received wl_touch::cancel without seat");
@@ -229,11 +228,12 @@ pub struct TouchPoint {
 }
 
 pub trait TouchDataExt {
-    fn seat(&self) -> &WlSeat;
+    /// The seat, or `None` for events queued before the touch object was released.
+    fn seat(&self) -> Option<&WlSeat>;
 }
 
 impl TouchDataExt for WlTouch {
-    fn seat(&self) -> &WlSeat {
-        self.data::<TouchData<()>>().expect("failed to get touch data.").seat()
+    fn seat(&self) -> Option<&WlSeat> {
+        self.data::<TouchData<()>>().map(TouchData::seat)
     }
 }

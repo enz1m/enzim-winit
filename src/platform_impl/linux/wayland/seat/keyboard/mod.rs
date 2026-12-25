@@ -45,6 +45,10 @@ impl Dispatch<WlKeyboard, KeyboardData, WinitState> for WinitState {
                 return;
             },
         };
+        // Events queued for a removed keyboard still arrive after a new one took its place.
+        if *wl_keyboard != keyboard_state.keyboard {
+            return;
+        }
 
         match event {
             WlKeyboardEvent::Keymap { format, fd, size } => match format {
